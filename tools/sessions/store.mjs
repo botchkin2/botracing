@@ -589,10 +589,17 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
     }
   }
   const kept = fieldAfterSync(session.field, before?.field ?? null);
-  // A covered game file keeps the live session's field, put back with the
-  // doc below. Uploading or recomputing here would delete that file, or
-  // rewrite blocks the put-back then throws away.
-  if (out.healLack && before) {
+  // A covered game file keeps a field the live session already has. Uploading
+  // here would delete that file, or rewrite blocks the put-back then throws
+  // away. A live iRacing doc has none (liveInputs.mjs): the field this build
+  // made is uploaded, then put back on the doc the heal copies over
+  // (iracingHealField.test.mjs). Without it on out.session, verifyStored
+  // treats the stored "not recorded" line as success.
+  const healField =
+    out.healLack && before && !before.field && session.field && out.fieldText
+      ? session.field
+      : null;
+  if (out.healLack && before && !healField) {
     kept.field = null;
     kept.upload = false;
     kept.deletePath = null;
@@ -776,7 +783,17 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
     const added = out.laps.length;
     for (const key of Object.keys(session)) delete session[key];
     Object.assign(session, before, {recordingIds});
-    if (added > 0) session.analysis = {...LIVE_STAMP};
+    // The copy above puts the live doc back, field and all. An iRacing live
+    // doc's field is null; the file uploaded above is the one this session
+    // keeps, and out.session.field stays set for verifyStored.
+    if (healField) {
+      session.field = healField;
+      session.fieldMissing = null;
+    }
+    // A field the live doc did not have is the same case as new laps. The
+    // live stamp is current, so the next open would skip the traffic and the
+    // finish. uploadLive zeros the stamp when a field arrives with no new lap.
+    if (added > 0 || healField) session.analysis = {...LIVE_STAMP};
     log(
       `  heal lack: ${added} lap(s) the live copy did not have` +
         (prefix ? `, ${prefix.seconds}s before the recorder` : ''),

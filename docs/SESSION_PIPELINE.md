@@ -122,6 +122,7 @@ a gap at the end.
    - `describeCapture` cuts the capture into stretches and laps (`lmuCapture.mjs` / `irLiveCapture.mjs`);
    - each finished lap becomes one archive part, `samples.N` + `events.N` parquet (`writeCaptureArchive`), written once;
    - `liveInputs.mjs` builds the field (`field.mjs fieldFor`, LMU) and the capture extract (damage, race length, online) from the same capture;
+   - An iRacing live upload sends no field (`liveInputs.mjs`, "iRacing: from the game file"); when the .ibt covers that live session and the stored doc has none, the heal stores the field the .ibt built and clears `fieldMissing` (`iracingHealField.test.mjs`).
    - `store.uploadLive` sends the parts no stored recording doc lists yet (md5 for those only, so a lap costs the same at lap 30 as at lap 1), the field when its content changed and the extract, side by side (`mapLimit.mjs`, 6 at once), then the recording docs and the session doc (merged). It writes **no lap docs**.
    - The server's `liveAnalyze` (an event function on the session doc's `live.updatedAt`) analyses the session from the stored parts, field and extract, and writes the lap docs. A lap is in the app ~5-30 s after the line.
 2. **End of the drive, defined:** the recorder's `status.json` stops saying `recording` for the capture live laps were following (game exit, back to the menus, a new session). Before #619 the watcher waited for `sessionDir` to change, and the recorder keeps the old one on a game exit, so the last lap never went up (L27 on 2026-10-14).
