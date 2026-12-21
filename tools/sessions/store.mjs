@@ -790,7 +790,10 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
       session.field = healField;
       session.fieldMissing = null;
     }
-    if (added > 0) session.analysis = {...LIVE_STAMP};
+    // A field the live doc did not have is the same case as new laps. The
+    // live stamp is current, so the next open would skip the traffic and the
+    // finish. uploadLive zeros the stamp when a field arrives with no new lap.
+    if (added > 0 || healField) session.analysis = {...LIVE_STAMP};
     log(
       `  heal lack: ${added} lap(s) the live copy did not have` +
         (prefix ? `, ${prefix.seconds}s before the recorder` : ''),

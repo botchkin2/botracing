@@ -3,7 +3,9 @@
 // iRacing doc has none, and must leave a live field that already exists.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {analysisVersion, blockVersions} from './analyze.mjs';
 import {createStore} from './store.mjs';
+import {analysisStamp} from './versionKey.mjs';
 
 function memoryBackend(stored, have = []) {
   const docs = new Map([['sessions/s1', stored]]);
@@ -33,7 +35,9 @@ function memoryBackend(stored, have = []) {
   };
 }
 
-const stamp = {v: 4, blocks: {}};
+// A current stamp. {v: 4, blocks: {}} is already stale, so it cannot show
+// that attaching a field marks the session for the next open.
+const stamp = analysisStamp(analysisVersion, blockVersions);
 
 function healOut(field) {
   return {
@@ -79,6 +83,7 @@ test('healLack stores the built field when the live doc has none', async () => {
   assert.equal(doc.field?.hash, 'abc123');
   assert.equal(doc.field?.path, built.path);
   assert.equal(doc.fieldMissing, null);
+  assert.equal(doc.analysis.v, 0);
   assert.equal(out.session.field?.hash, 'abc123');
   assert.ok(backend.puts.includes(built.path));
   const read = await store.verify(out);
@@ -115,6 +120,7 @@ test('healLack leaves a field the live doc already has', async () => {
   await store.upload(out);
   const doc = backend.docs.get('sessions/s1');
   assert.equal(doc.field.hash, 'livehash');
+  assert.equal(doc.analysis.v, analysisVersion);
   assert.equal(doc.field.path, live.path);
   assert.equal(out.session.field.hash, 'livehash');
   assert.equal(backend.puts.includes('field/o/s1/gamehash.json.gz'), false);
