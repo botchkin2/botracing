@@ -8,6 +8,7 @@ import {
   readFileSync,
   readSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
@@ -33,31 +34,39 @@ let duckdbPath = null;
 const bin = () => (duckdbPath ??= findDuckdb());
 
 // db is a database file, or ':memory:' for queries over Parquet files.
+// Windows command-line limit is 32767 characters: spawnSync throws ENAMETOOLONG
+// before DuckDB starts once a field query names every chunk.
 export function run(db, query, {readonly = true} = {}) {
   const args = [];
   if (readonly && db !== ':memory:') args.push('-readonly');
-  args.push(db, '-csv', '-c', query);
+  const sqlFile = join(tmpdir(), `duck-${randomUUID()}.sql`);
+  args.push(db, '-csv', '-f', sqlFile);
   const duckdb = bin();
-  const result = spawnSync(duckdb, args, {
-    encoding: 'utf8',
-    maxBuffer: 1024 * 1024 * 1024,
-  });
-  if (result.error) {
-    if (result.error.code === 'ENOENT')
+  try {
+    writeFileSync(sqlFile, query);
+    const result = spawnSync(duckdb, args, {
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024 * 1024,
+    });
+    if (result.error) {
+      if (result.error.code === 'ENOENT')
+        throw new Error(
+          `DuckDB CLI not found (tried "${duckdb}"). Put duckdb.exe at ${resolve(
+            here,
+            'duckdb.exe',
+          )}, set DUCKDB to its path, or install it from https://duckdb.org/docs/installation/ (tools/runtime/update.ps1 copies one into lap-runtime).`,
+        );
+      throw result.error;
+    }
+    if (result.status !== 0) {
       throw new Error(
-        `DuckDB CLI not found (tried "${duckdb}"). Put duckdb.exe at ${resolve(
-          here,
-          'duckdb.exe',
-        )}, set DUCKDB to its path, or install it from https://duckdb.org/docs/installation/ (tools/runtime/update.ps1 copies one into lap-runtime).`,
+        (result.stderr || result.stdout || 'duckdb failed').slice(0, 800),
       );
-    throw result.error;
+    }
+    return result.stdout;
+  } finally {
+    rmSync(sqlFile, {force: true});
   }
-  if (result.status !== 0) {
-    throw new Error(
-      (result.stderr || result.stdout || 'duckdb failed').slice(0, 800),
-    );
-  }
-  return result.stdout;
 }
 
 // A SELECT's result as a CSV file, handed to `read` and removed after. The CLI's
