@@ -109,6 +109,19 @@ test(
   },
 );
 
+// Windows CreateProcess stops at 32767 characters. A field query lists every
+// chunk path, and spawnSync throws ENAMETOOLONG before DuckDB starts (VIR F4,
+// session 5a6321d9fc014f4e, 253 chunks).
+test(
+  'a query longer than the Windows command line runs through run()',
+  needsDuckdb,
+  () => {
+    const query = `SELECT 1 AS ok -- ${'x'.repeat(40000)}`;
+    assert.ok(query.length > 40000);
+    assert.equal(run(':memory:', query).replace(/^\uFEFF/, ''), 'ok\n1\n');
+  },
+);
+
 // A synthetic stress file shaped like a 2 h LMU recording (720,000 rows at
 // 100 Hz, 102 columns) whose long decimals make a CSV past the longest string
 // V8 can build, so the whole-text reader threw ERR_STRING_TOO_LONG on it. A
