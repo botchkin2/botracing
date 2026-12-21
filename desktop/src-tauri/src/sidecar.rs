@@ -824,6 +824,17 @@ mod tests {
         base
     }
 
+    // A root that contains the uploader script. find_root falls back to
+    // .\app when the test binary sits too deep to see the repo, and then
+    // these tests report a missing file instead of a node that cannot start.
+    fn root_with_script(base: &Path) -> PathBuf {
+        let root = base.join("root");
+        let script = root.join(SCRIPT);
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::write(&script, "process.exit(0)\n").unwrap();
+        root
+    }
+
     // Node cannot start at all: nothing in the uploader can say so, so the tray
     // sends the heartbeat itself, with its token and version.
     #[test]
@@ -831,6 +842,7 @@ mod tests {
         let base = base_for("rep-spawn");
         let (api, requests) = stub_endpoint();
         let mut p = paths(Path::new("."));
+        p.root = root_with_script(&base);
         p.node = PathBuf::from("definitely-not-a-real-node-binary");
         p.data = base.join("data");
         p.upload_api = api;
@@ -927,9 +939,11 @@ mod tests {
 
     #[test]
     fn a_missing_node_is_reported_not_swallowed() {
+        let base = base_for("miss");
         let mut p = test_paths(Path::new("."));
+        p.root = root_with_script(&base);
         p.node = PathBuf::from("definitely-not-a-real-node-binary");
-        p.data = std::env::temp_dir().join(format!("botracing-miss-{}", std::process::id()));
+        p.data = base.join("data");
         let mut s = Supervisor::new();
         s.set_allowed(true);
         s.tick(&p);
@@ -938,6 +952,6 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .starts_with("Can't start the uploader"));
-        let _ = std::fs::remove_dir_all(&p.data);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
