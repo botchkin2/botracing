@@ -413,7 +413,7 @@ export async function readFieldGzip(
     const listed =
       /^[0-9a-f]{12}$/.test(hash) &&
       Array.isArray(field.parts) &&
-      field.parts.some(part => part?.hash === hash);
+      field.parts.some((part: {hash?: string}) => part?.hash === hash);
     if (!listed) return null;
     storedPath = `field/${owner}/${id}/${hash}.json.gz`;
   }
