@@ -20,6 +20,7 @@ export type LapRef = {
   id: string;
   lapNumber: number | null;
   timeS?: number | null;
+  recordingId?: string | null;
 };
 
 /**
@@ -68,12 +69,21 @@ function anchorId(
  * when the URL has no cursor or the lap is not one the player drove in this
  * field (an old lap doc without a lap number).
  */
+/** The lap the race is showing: highlight, else Ref, else the best checked lap. */
+export function anchorLap(
+  selection: RaceSelection,
+  laps: LapRef[],
+): LapRef | undefined {
+  const id = anchorId(selection, laps);
+  return id ? laps.find(l => l.id === id) : undefined;
+}
+
 export function raceTimeFor(
   selection: RaceSelection,
   laps: LapRef[],
   clock: RaceClock,
 ): number | null {
-  const lap = laps.find(l => l.id === anchorId(selection, laps));
+  const lap = anchorLap(selection, laps);
   if (selection.cursorM == null || lap?.lapNumber == null) return null;
   return clock.timeAtLapDistance(lap.lapNumber, selection.cursorM);
 }

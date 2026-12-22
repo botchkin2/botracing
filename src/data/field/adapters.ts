@@ -8,6 +8,12 @@ export type FieldMark = {
   alignM?: number | null;
 };
 
+/** One session-clock run, and the recordings whose laps it matches. */
+export type FieldPart = {
+  hash: string;
+  recordingIds: string[];
+};
+
 export type FieldPointer = {
   hash: string;
   hz: number;
@@ -17,6 +23,11 @@ export type FieldPointer = {
   mark: FieldMark | null;
   /** The one line the screens show for `mark`. */
   note: string | null;
+  /**
+   * Present when the capture's session clock restarts. Each part is that
+   * run's own samples. The hash above stays the stored file.
+   */
+  parts?: FieldPart[];
 };
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -30,6 +41,7 @@ export function toFieldPointer(raw: unknown): FieldPointer | null {
   const kinds = ['doubted', 'misaligned', 'garbage', 'track', 'smaller'] as const;
   const rawMark = obj(x.mark);
   const kind = kinds.find(k => k === rawMark.kind) ?? null;
+  const parts = toFieldParts(x.parts);
   return {
     hash: x.hash,
     hz: n(x.hz),
@@ -42,7 +54,23 @@ export function toFieldPointer(raw: unknown): FieldPointer | null {
         }
       : null,
     note: typeof x.note === 'string' && x.note !== '' ? x.note : null,
+    ...(parts ? {parts} : {}),
   };
+}
+
+function toFieldParts(raw: unknown): FieldPart[] | null {
+  if (!Array.isArray(raw)) return null;
+  const parts: FieldPart[] = [];
+  for (const item of raw) {
+    const x = obj(item);
+    if (typeof x.hash !== 'string' || x.hash === '' || !Array.isArray(x.recordingIds))
+      continue;
+    const recordingIds = x.recordingIds.filter(
+      (id): id is string => typeof id === 'string' && id !== '',
+    );
+    if (recordingIds.length) parts.push({hash: x.hash, recordingIds});
+  }
+  return parts.length ? parts : null;
 }
 
 function fail(what: string): never {

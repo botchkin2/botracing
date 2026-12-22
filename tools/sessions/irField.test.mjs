@@ -140,6 +140,79 @@ test(
   },
 );
 
+// Two runs of the same SessionTime. The second player's lap distance is 400 m
+// ahead of the first's formula, so each game file matches one run at 0 m.
+function writeRestart(root) {
+  const dir = resolve(root, 'cap');
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(
+    resolve(dir, 'meta.json'),
+    JSON.stringify({
+      sim: 'iracing',
+      track: 'Sebring',
+      startUtc: '2026-10-09T14:00:00.000Z',
+      endUtc: '2026-10-09T14:10:00.000Z',
+      trackLengthM: LENGTH,
+      playerCarIdx: 0,
+      cars: [
+        {carIdx: 0, className: 'GT3', carName: 'Ford Mustang GT3', isPlayer: true},
+        {carIdx: 3, className: 'LMP2', carName: 'Oreca 07', isPlayer: false},
+      ],
+    }),
+  );
+  const out = f => posix(resolve(dir, f));
+  const clock = `CASE WHEN u < 30 THEN 100 + u / 5.0 ELSE 100 + (u - 30) / 5.0 END`;
+  const player = `CASE WHEN u < 30 THEN (u * 20) % ${LENGTH} ELSE ((u - 30) * 20 + 400) % ${LENGTH} END`;
+  run(
+    ':memory:',
+    `COPY (SELECT u AS "update", ${clock} AS SessionTime FROM range(0, 60) t(u)) ` +
+      `TO '${out('session-0000.parquet')}' (FORMAT parquet)`,
+    {readonly: false},
+  );
+  run(
+    ':memory:',
+    `COPY (SELECT u AS "update", c AS CarIdx, ` +
+      `(CASE c WHEN 0 THEN (${player}) / ${LENGTH}.0 WHEN 3 THEN ((u * 20 + 200) % ${LENGTH}) / ${LENGTH}.0 ELSE -1.0 END)::FLOAT AS CarIdxLapDistPct, ` +
+      `(c + 1)::INTEGER AS CarIdxPosition, 4::INTEGER AS CarIdxLapCompleted, ` +
+      `(c = 3)::BOOLEAN AS CarIdxOnPitRoad ` +
+      `FROM range(0, 60) a(u), (VALUES (0), (3), (5)) b(c)) ` +
+      `TO '${out('field-0000.parquet')}' (FORMAT parquet)`,
+    {readonly: false},
+  );
+  run(
+    ':memory:',
+    `COPY (SELECT 0 AS tick) TO '${out('player-0000.parquet')}' (FORMAT parquet)`,
+    {readonly: false},
+  );
+}
+
+test(
+  'a session clock that restarts is not one field, and each run matches its own file at 0 m',
+  needsDuckdb,
+  () => {
+    const root = mkdtempSync(resolve(tmpdir(), 'ir-field-'));
+    writeRestart(root);
+    const t = Float64Array.from({length: 400}, (_, i) => 100 + i / 60);
+    const recs = [
+      {t, lapDist: Float64Array.from(t, x => ((x - 100) * 100) % LENGTH)},
+      {t, lapDist: Float64Array.from(t, x => ((x - 100) * 100 + 400) % LENGTH)},
+    ];
+    const r = irFieldFor(root, span, recs);
+    assert.equal(r.field, null);
+    assert.equal(r.reason, 'session clock restarts');
+    assert.equal(r.stretches.length, 2);
+    assert.deepEqual(r.stretches[0].meta.recIndexes, [0]);
+    assert.deepEqual(r.stretches[1].meta.recIndexes, [1]);
+    assert.equal(r.stretches[0].meta.alignM, 0);
+    assert.equal(r.stretches[1].meta.alignM, 0);
+    assert.equal(r.stretches[0].meta.mark, undefined);
+    assert.equal(r.stretches[0].meta.badSteps, 0);
+    assert.equal(undelta(r.stretches[0].field.lapDistDm[0])[0], 0);
+    assert.equal(undelta(r.stretches[1].field.lapDistDm[0])[0], 4000);
+    rmSync(root, {recursive: true, force: true});
+  },
+);
+
 test(
   'no capture of the track in the time: no field, and it says why',
   needsDuckdb,

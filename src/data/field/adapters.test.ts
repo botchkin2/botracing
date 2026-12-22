@@ -204,4 +204,19 @@ describe('toFieldPointer', () => {
     expect(toFieldPointer(undefined)).toBeNull();
     expect(toFieldPointer({hz: 5})).toBeNull();
   });
+
+  it('reads a part per recording when the session clock restarts', () => {
+    expect(
+      toFieldPointer({
+        hash: 'stacked',
+        hz: 5,
+        cars: 20,
+        durationS: 1250,
+        parts: [
+          {hash: 'run-a', recordingIds: ['rec-a']},
+          {hash: '', recordingIds: ['nope']},
+        ],
+      })?.parts,
+    ).toEqual([{hash: 'run-a', recordingIds: ['rec-a']}]);
+  });
 });

@@ -632,13 +632,22 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
       });
     }
   } else if (kept.field && !fieldFeedsDerived(kept.field)) {
-    // The file stays. A later sync must not refill traffic, class laps,
-    // bests or the finish from a marked field (thread 100).
+    // The file stays. Class laps, bests and the finish are one number for
+    // the session, and a marked file does not feed them (thread 100).
+    // Traffic named on the way in was read from each lap's own session
+    // clock, not from this file, so that block stays.
     session.classLaps = null;
     session.classBests = null;
     session.result = null;
-    for (const lap of out.laps) lap.traffic = null;
-    log('  field: marked, kept, not used');
+    if (out.stretchTraffic) {
+      out.laps.forEach((lap, k) => {
+        lap.traffic = out.stretchTraffic[k];
+      });
+      log('  field: marked, kept; lap traffic from its own session clock');
+    } else {
+      for (const lap of out.laps) lap.traffic = null;
+      log('  field: marked, kept, not used');
+    }
   } else if (kept.field) {
     log('  field: kept the stored one');
     // Everything computed from the field is kept or worked out again from
@@ -752,6 +761,21 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
     })),
   );
 
+  // A restarted session clock is several files. Each is uploaded beside the
+  // stored field. The stored field's hash and mark are left as they are.
+  const stretchParts = [];
+  for (const file of out.stretchFiles ?? []) {
+    if (!session.ownerId || !file.text) continue;
+    const hash = createHash('sha1').update(file.text).digest('hex').slice(0, 12);
+    const path = `field/${session.ownerId}/${session.id}/${hash}.json.gz`;
+    await putGzip(path, file.text, 'application/json');
+    const ids = out.session.recordingIds ?? [];
+    const recordingIds = file.recIndexes
+      .map(i => ids[i])
+      .filter(id => id != null);
+    if (recordingIds.length) stretchParts.push({hash, recordingIds});
+  }
+
   if (out.healLack && before) {
     const ids = before.recordingIds ?? [];
     const storedRecs = (
@@ -799,6 +823,9 @@ async function uploadSession(backend, out, {log = () => {}} = {}) {
         (prefix ? `, ${prefix.seconds}s before the recorder` : ''),
     );
   }
+
+  if (stretchParts.length && session.field)
+    session.field = {...session.field, parts: stretchParts};
 
   const ops = [];
   // The cloud's analysis writes no recording: they are stored, unchanged, and
