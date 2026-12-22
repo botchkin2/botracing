@@ -73,6 +73,7 @@ describe('an iRacing race with no field', () => {
     expect(raceScreenField({sim: 'iracing'})).toEqual({
       hash: null,
       why: IRACING_NO_FIELD_WHY,
+      pending: false,
     });
     expect(IRACING_NO_FIELD_WHY).toBe(
       'Other cars: not recorded. This race is from before the recorder.',
@@ -87,5 +88,39 @@ describe('an iRacing race with no field', () => {
     expect(raceScreenField({sim: 'iracing', field: {hash: 'h1'}}).hash).toBe(
       'h1',
     );
+  });
+});
+
+describe('a session clock that restarts', () => {
+  const field = {
+    hash: 'stacked',
+    mark: {kind: 'misaligned' as const},
+    note: 'Other cars: offset from the game file, 52.3 m',
+    parts: [
+      {hash: 'run-a', recordingIds: ['rec-a']},
+      {hash: 'run-b', recordingIds: ['rec-b', 'rec-tail']},
+    ],
+  };
+
+  it('draws the recording the lap came from', () => {
+    expect(raceScreenField({field}, {recordingId: 'rec-b'})).toEqual({
+      hash: 'run-b',
+      why: null,
+      pending: false,
+    });
+  });
+
+  it('waits while the lap is still loading, and does not draw the stacked file', () => {
+    expect(raceScreenField({field}, {recordingPending: true})).toEqual({
+      hash: null,
+      why: field.note,
+      pending: true,
+    });
+  });
+
+  it('a lap with no matching recording is not the stacked file', () => {
+    const screen = raceScreenField({field}, {recordingId: 'other'});
+    expect(screen.hash).toBeNull();
+    expect(screen.why).toBe(field.note);
   });
 });

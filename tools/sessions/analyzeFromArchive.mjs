@@ -24,7 +24,7 @@ import {finishDoc} from '../../src/analysis/raceResult.ts';
 import {fieldFeedsDerived} from './field.mjs';
 import {paceFieldsOf, paceSetOf} from '../../src/analysis/paceSet.ts';
 import {carLabel} from '../../src/design/carModels.ts';
-import {lapTraffic} from './lapTraffic.mjs';
+import {lapTraffic, trafficFromStretches} from './lapTraffic.mjs';
 import {adapter as adapterOf} from './sims.mjs';
 import {IBT_QUALIFYING_SOURCE, carriesRulings} from './resultsInput.mjs';
 
@@ -159,14 +159,26 @@ export function analyzeFromArchive({
   // windows go out with the laps: a sync without the capture reads the
   // uploaded field with them (store.mjs). A mark keeps the field and
   // leaves these blocks empty (productsFromField).
-  const lapWindows = a.laps.map(lap => ({from: lap.startT, to: lap.endT}));
+  const lapWindows = a.laps.map(lap => ({
+    from: lap.startT,
+    to: lap.endT,
+    rec: lap.rec,
+  }));
   const products = productsFromField(
     fieldOut.field,
     fieldOut.meta,
     {sim, sessionType: first.sessionType},
     lapWindows,
   );
-  const tags = products.traffic;
+  // A capture whose session clock restarts has no single field. Traffic for
+  // a lap is that lap's own recording, on that recording's clock.
+  const stretchTraffic = fieldOut.stretches
+    ? trafficFromStretches(fieldOut.stretches, lapWindows, {
+        sim,
+        sessionType: first.sessionType,
+      })
+    : null;
+  const tags = stretchTraffic ?? products.traffic;
 
   const traces = [];
   const laps = a.laps.map((lap, k) => {
@@ -436,6 +448,15 @@ export function analyzeFromArchive({
     fieldText,
     slices,
     fieldReason: fieldOut.reason,
+    stretchTraffic,
+    // Each run that matches a game file, on that file's own session clock.
+    // The recordings are indexes into this run's recording list.
+    stretchFiles: (fieldOut.stretches ?? [])
+      .filter(st => st.field && fieldFeedsDerived(st.meta))
+      .map(st => ({
+        text: JSON.stringify(st.field),
+        recIndexes: st.meta.recIndexes,
+      })),
     // No damage record this run (capture pruned): store.mjs keeps the stored
     // visits that were read from damage (keepCapture.mjs).
     damageMissing: !foldOnly && damage === null,

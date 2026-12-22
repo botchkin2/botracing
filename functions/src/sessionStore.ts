@@ -404,9 +404,21 @@ export async function readFieldGzip(
   hash?: string,
 ): Promise<Buffer | null> {
   const session = await readSession(owner, id);
-  const path = pathInsideOwner('field', owner, session?.field?.path);
+  const field = session?.field;
+  if (!field) return null;
+  let storedPath = field.path;
+  if (hash && field.hash !== hash) {
+    // A part is one session-clock run. The hash has to be one this session
+    // lists, and the path is built here, not taken from the doc.
+    const listed =
+      /^[0-9a-f]{12}$/.test(hash) &&
+      Array.isArray(field.parts) &&
+      field.parts.some((part: {hash?: string}) => part?.hash === hash);
+    if (!listed) return null;
+    storedPath = `field/${owner}/${id}/${hash}.json.gz`;
+  }
+  const path = pathInsideOwner('field', owner, storedPath);
   if (!path) return null;
-  if (hash && session.field.hash !== hash) return null;
   try {
     const [body] = await admin
       .storage()

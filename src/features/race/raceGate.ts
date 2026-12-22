@@ -38,13 +38,27 @@ export function raceScreenField(
           hash?: string | null;
           mark?: {kind?: string} | null;
           note?: string | null;
+          parts?: {hash: string; recordingIds: string[]}[] | null;
         } | null;
         fieldMissing?: string | null;
       }
     | null
     | undefined,
-): {hash: string | null; why: string | null} {
+  which?: {recordingId?: string | null; recordingPending?: boolean},
+): {hash: string | null; why: string | null; pending: boolean} {
   const field = detail?.field;
+  const parts = field?.parts ?? [];
+  const recordingId = which?.recordingId ?? null;
+  const part = recordingId
+    ? parts.find(p => p.recordingIds.includes(recordingId))
+    : undefined;
+  // The lap's own recording. The stored file is a different thing: several
+  // session clocks written as one, which is why it is marked.
+  if (part) return {hash: part.hash, why: null, pending: false};
+  if (parts.length > 0 && which?.recordingPending)
+    return {hash: null, why: field?.note ?? null, pending: true};
+  if (parts.length > 0 && field?.mark?.kind === 'misaligned')
+    return {hash: null, why: field.note ?? null, pending: false};
   const hide = field?.mark?.kind === 'garbage';
   return {
     hash: hide ? null : field?.hash ?? null,
@@ -52,6 +66,7 @@ export function raceScreenField(
       field?.note ??
       detail?.fieldMissing ??
       (detail?.sim === 'iracing' ? IRACING_NO_FIELD_WHY : null),
+    pending: false,
   };
 }
 

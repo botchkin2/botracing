@@ -190,6 +190,65 @@ test('a marked stored field is kept and does not refill traffic, class laps, bes
   }
 });
 
+test('a marked field stays, and traffic read from each session clock is kept', async () => {
+  const backend = stubBackend(
+    {
+      field: {...fieldRef('bbb'), mark: {kind: 'misaligned', alignM: 52.3}, note: 'kept'},
+      result: {
+        version: FINISH_VERSION,
+        kind: 'race',
+        finish: {overall: 3, inClass: 2, lapsDone: 1},
+        fieldHash: 'bbb',
+      },
+      classLaps: {version: 1, kind: 'race'},
+      classBests: {version: 1},
+    },
+    {[fieldRef('bbb').path]: gz(lap3)},
+  );
+  const run = cloudRun();
+  run.laps = [{id: 'L1', traffic: {aheadS: 9}}];
+  run.stretchTraffic = [{aheadS: 2, skipped: 1}];
+  const logs = [];
+  await createStore(backend).upload(run, {log: m => logs.push(m)});
+  const written = backend.docs.get('sessions/s1');
+  assert.equal(written.field.hash, 'bbb');
+  assert.equal(written.field.mark.alignM, 52.3);
+  assert.equal(written.classLaps, null);
+  assert.equal(written.classBests, null);
+  assert.equal(written.result, null);
+  assert.deepEqual(run.laps[0].traffic, {aheadS: 2, skipped: 1});
+  assert.deepEqual(backend.reads, []);
+  assert.ok(logs.includes('  field: marked, kept; lap traffic from its own session clock'));
+});
+
+test('a restarted session clock is stored as one file per recording, and the marked file stays', async () => {
+  const backend = stubBackend(
+    {
+      field: {...fieldRef('bbb'), mark: {kind: 'misaligned', alignM: 52.3}, note: 'kept'},
+    },
+    {[fieldRef('bbb').path]: gz(lap3)},
+  );
+  const puts = [];
+  backend.putFile = async dest => {
+    puts.push(dest);
+  };
+  const run = cloudRun();
+  run.session.recordingIds = ['rec-a', 'rec-b'];
+  run.stretchFiles = [
+    {text: '{"clock":"a"}', recIndexes: [0]},
+    {text: '{"clock":"b"}', recIndexes: [1]},
+  ];
+  await createStore(backend).upload(run);
+  const written = backend.docs.get('sessions/s1');
+  assert.equal(written.field.hash, 'bbb');
+  assert.equal(written.field.mark.alignM, 52.3);
+  assert.equal(written.field.parts.length, 2);
+  assert.deepEqual(written.field.parts[0].recordingIds, ['rec-a']);
+  assert.deepEqual(written.field.parts[1].recordingIds, ['rec-b']);
+  assert.equal(written.field.parts[0].hash.length, 12);
+  assert.equal(puts.length, 2);
+});
+
 test('a smaller aside on an unmarked field still refills from that field', async () => {
   const backend = stubBackend(
     {

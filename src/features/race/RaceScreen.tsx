@@ -119,7 +119,7 @@ export function RaceScreen({
   /** `?at=`: open on this moment of the field's clock when the cursor does not say (selectionClock.openAtOf). */
   atParam?: string;
 }) {
-  const data = useRaceData(sessionId);
+  const data = useRaceData(sessionId, selection);
   return (
     <RaceShell
       sessionId={sessionId}
@@ -157,7 +157,7 @@ function RaceShell({
     return (
       <View style={[styles.screen, {backgroundColor: color.bg}]}>
         {data.kind === 'ready' ? (
-          <RaceView data={data} selection={selection} onSelectionChange={onSelectionChange} embed3d atParam={atParam} />
+          <RaceView key={data.fieldHash ?? 'field'} data={data} selection={selection} onSelectionChange={onSelectionChange} embed3d atParam={atParam} />
         ) : null}
       </View>
     );
@@ -189,6 +189,7 @@ function RaceShell({
       ) : null}
       {data.kind === 'ready' ? (
         <RaceView
+          key={data.fieldHash ?? 'field'}
           data={data}
           selection={selection}
           onSelectionChange={onSelectionChange}

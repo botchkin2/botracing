@@ -32,6 +32,7 @@ import {shortTrackName} from '@/src/design';
 import {type ChaseWorld, chaseWorldSteps, SLICE_BUDGET_MS, yieldToLoop} from './chaseWorld';
 import {type RaceMode} from './model';
 import {raceGate, raceScreenField} from './raceGate';
+import {anchorLap, type RaceSelection} from './selectionClock';
 
 const SESSION_TITLE = {R: 'Race', Q: 'Qualifying', P: 'Practice'} as const;
 // Same 5 m grid as Compare, so the line and the laps agree.
@@ -85,6 +86,8 @@ export type RaceData =
       prep: RacePrep;
       /** The player's lap and distance at a race time, and back; shared with Compare. */
       clock: RaceClock;
+      /** The field file this view is drawn from. A new one remounts the clock. */
+      fieldHash: string | null;
       laps: {id: string; lapNumber: number | null; timeS: number | null}[];
       placer: MapPlacer;
       /** The reference lap in map metres: fits the view and is the band without an outline. */
@@ -113,13 +116,23 @@ export type RaceData =
     };
 
 /** Gathers the Race screen's inputs; `carsAt` and the model do the rest. */
-export function useRaceData(sessionId: string): RaceData {
+export function useRaceData(
+  sessionId: string,
+  selection?: RaceSelection,
+): RaceData {
   const session = useSession(sessionId);
   const laps = useSessionLaps(sessionId);
   const map = useTrackMap(session.data?.trackId);
   const surface = useTrackSurface(session.data?.trackId);
   const detail = session.data;
-  const screenField = raceScreenField(detail);
+  const lapRows = laps.data ?? [];
+  const recordingId = selection
+    ? anchorLap(selection, lapRows)?.recordingId ?? null
+    : null;
+  const screenField = raceScreenField(detail, {
+    recordingId,
+    recordingPending: selection != null && laps.isPending,
+  });
   const hash = screenField.hash;
   const field = useField(sessionId, hash);
   const band = useSessionBand(sessionId);
@@ -265,6 +278,11 @@ export function useRaceData(sessionId: string): RaceData {
     readyInputs: !!(prep && clock && !laps.isPending),
   });
   if (gate === 'loading') return {kind: 'loading'};
+  if (screenField.pending && detail)
+    return {
+      kind: 'field-loading',
+      title: `${shortTrackName(detail.track)} · ${SESSION_TITLE[detail.sessionType]}`,
+    };
   if (!detail)
     return {
       kind: 'error',
@@ -303,7 +321,11 @@ export function useRaceData(sessionId: string): RaceData {
   return {
     kind: 'ready',
     title,
-    note: detail.field?.note ?? null,
+    note:
+      screenField.hash === detail.field?.hash
+        ? detail.field?.note ?? null
+        : null,
+    fieldHash: screenField.hash,
     mode: raceModeOf(detail),
     result: resultLineOf(detail),
     prep,

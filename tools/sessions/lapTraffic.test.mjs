@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {encode} from './field.mjs';
-import {lapTraffic, lapTrafficFrom} from './lapTraffic.mjs';
+import {lapTraffic, lapTrafficFrom, trafficFromStretches} from './lapTraffic.mjs';
 import {TRAFFIC_VERSION} from '../../src/analysis/traffic.ts';
 
 const DT = 0.2;
@@ -142,5 +142,72 @@ test('a qualifying has no traffic block: the same field gives one in a race and 
     lapTraffic(f, windows, {sim: 'lmu', sessionType: 'Practice'})[0].overtakes
       .length,
     1,
+  );
+});
+
+test('a lap reads the stretch of its own recording, and an undrivable step is left out of that block', () => {
+  const clean = field(20);
+  const r = {
+    et: [],
+    id: [],
+    lapDist: [],
+    pathLateral: [],
+    x: [],
+    z: [],
+    oriX: [],
+    oriZ: [],
+    place: [],
+    laps: [],
+    inPits: [],
+    flag: [],
+  };
+  const at = [10, 18, 1020, 1028];
+  for (let u = 0; u < at.length; u++) {
+    for (const c of cars) {
+      r.et.push(u * DT);
+      r.id.push(c.id);
+      r.lapDist.push(c.id === 0 ? at[u] : c.id === 1 ? 500 : 3900);
+      r.pathLateral.push(0);
+      r.x.push(0);
+      r.z.push(0);
+      r.oriX.push(0);
+      r.oriZ.push(1);
+      r.place.push(c.id + 1);
+      r.laps.push(1);
+      r.inPits.push(0);
+      r.flag.push(0);
+    }
+  }
+  const jump = encode(r, cars);
+  const stretches = [
+    {field: clean, meta: {recIndexes: [0], lengthM: L}},
+    {field: jump, meta: {recIndexes: [1], lengthM: L}},
+    {
+      field: clean,
+      meta: {recIndexes: [3], lengthM: L, mark: {kind: 'misaligned'}},
+    },
+  ];
+  const blocks = trafficFromStretches(
+    stretches,
+    [
+      {from: 0, to: 1e9, rec: 0},
+      {from: 0, to: 1e9, rec: 1},
+      {from: 0, to: 1e9, rec: 2},
+      {from: 0, to: 1e9, rec: 3},
+    ],
+    race,
+  );
+  assert.equal(blocks[0].skipped, 0);
+  assert.equal(blocks[0].v, TRAFFIC_VERSION);
+  assert.equal(blocks[1].skipped, 1);
+  assert.equal(blocks[1].overtakes.length, 0);
+  assert.equal(blocks[2], null);
+  assert.equal(blocks[3], null);
+  assert.deepEqual(
+    trafficFromStretches(stretches, [{from: 0, to: 1e9, rec: 0}], {
+      sim: 'iracing',
+      sessionType: 'Qualify',
+    }),
+    [null],
   );
 });
