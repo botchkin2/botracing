@@ -78,6 +78,66 @@ export function anchorLap(
   return id ? laps.find(l => l.id === id) : undefined;
 }
 
+/**
+ * The lap the race opens on. A highlight, Ref, or checked lap wins. With
+ * none of those, it is the session's best lap: that lap's line is already
+ * the map, and its recording is the file to draw.
+ */
+export function shownLap(
+  selection: RaceSelection,
+  laps: LapRef[],
+  bestLapId?: string | null,
+): LapRef | undefined {
+  return (
+    anchorLap(selection, laps) ??
+    (bestLapId ? laps.find(l => l.id === bestLapId) : undefined)
+  );
+}
+
+/**
+ * One iRacing file counts laps from zero again. The lap list numbers them
+ * straight through the session, so lap 42 is this file's lap 13. When the
+ * file's clock already answers the list's numbers, it is left alone.
+ */
+export function clockForRecording(
+  clock: RaceClock,
+  laps: LapRef[],
+  recordingId: string | null,
+): RaceClock {
+  if (!recordingId) return clock;
+  const numbers = laps
+    .filter(l => l.recordingId === recordingId && l.lapNumber != null)
+    .map(l => l.lapNumber as number);
+  if (!numbers.length) return clock;
+  const answers = (n: number) =>
+    clock.timeAtLapDistance(n, 0) != null ||
+    clock.timeAtLapDistance(n, 100) != null;
+  // The file already speaks the list's numbers.
+  if (numbers.some(answers)) return clock;
+  const base = Math.min(...numbers);
+  let fieldLo: number | null = null;
+  for (let n = -1; n <= base; n++) {
+    if (answers(n)) {
+      fieldLo = n;
+      break;
+    }
+  }
+  if (fieldLo == null) return clock;
+  // The file's first lap, often its out-lap at -1, is the list's first lap.
+  const shift = base - fieldLo;
+  if (shift === 0 || !numbers.some(n => answers(n - shift))) return clock;
+  return {
+    playerAt(timeS) {
+      const at = clock.playerAt(timeS);
+      if (!at) return at;
+      return {...at, lapNumber: at.lapNumber + shift};
+    },
+    timeAtLapDistance(lapNumber, distanceM) {
+      return clock.timeAtLapDistance(lapNumber - shift, distanceM);
+    },
+  };
+}
+
 export function raceTimeFor(
   selection: RaceSelection,
   laps: LapRef[],

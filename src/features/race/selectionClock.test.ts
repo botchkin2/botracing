@@ -2,7 +2,13 @@ import {describe, expect, it} from '@jest/globals';
 
 import {type RaceClock} from '@/src/analysis/raceClock';
 
-import {openAtOf, raceTimeFor, selectionFor} from './selectionClock';
+import {
+  clockForRecording,
+  openAtOf,
+  raceTimeFor,
+  selectionFor,
+  shownLap,
+} from './selectionClock';
 
 const laps = [
   {id: 'a-001', lapNumber: 1},
@@ -104,5 +110,48 @@ describe('openAtOf (?at=, the race clock a page with no lap to anchor opens on)'
     expect(openAtOf('  ', 146.6, 275)).toBeNull();
     expect(openAtOf('soon', 146.6, 275)).toBeNull();
     expect(openAtOf('Infinity', 146.6, 275)).toBeNull();
+  });
+});
+
+describe('shownLap', () => {
+  const rows = [
+    {id: 'rec-a-000', lapNumber: 0, recordingId: 'rec-a', timeS: 90},
+    {id: 'rec-b-013', lapNumber: 42, recordingId: 'rec-b', timeS: 82},
+  ];
+  const none = {laps: [], hl: null, cursorM: null};
+
+  it('uses the highlighted lap, and the best lap when nothing is picked', () => {
+    expect(shownLap({...none, hl: 'rec-a-000'}, rows, 'rec-b-013')?.id).toBe(
+      'rec-a-000',
+    );
+    expect(shownLap(none, rows, 'rec-b-013')?.recordingId).toBe('rec-b');
+  });
+});
+
+describe('clockForRecording', () => {
+  // The file's out-lap is -1 and its laps then run 0..14. The list calls
+  // that out-lap 29, so 42 is the file's 12.
+  const file: RaceClock = {
+    playerAt: t => ({
+      lapNumber: Math.floor(t / 100) - 1,
+      distanceM: 10,
+    }),
+    timeAtLapDistance: (lap, d) =>
+      lap >= -1 && lap <= 14 ? (lap + 1) * 100 + d : null,
+  };
+  const rows = [
+    {id: 'rec-b-000', lapNumber: 29, recordingId: 'rec-b'},
+    {id: 'rec-b-013', lapNumber: 42, recordingId: 'rec-b'},
+  ];
+
+  it('numbers the file from the list’s first lap on that recording', () => {
+    const shifted = clockForRecording(file, rows, 'rec-b');
+    expect(shifted.timeAtLapDistance(42, 10)).toBe(13 * 100 + 10);
+    expect(shifted.playerAt(1300)).toEqual({lapNumber: 42, distanceM: 10});
+  });
+
+  it('leaves a clock that already uses the list’s lap numbers', () => {
+    const same = clockForRecording(clock, [{id: 'a-001', lapNumber: 1, recordingId: 'r'}], 'r');
+    expect(same.timeAtLapDistance(1, 40)).toBe(140);
   });
 });

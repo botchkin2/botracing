@@ -32,7 +32,7 @@ import {shortTrackName} from '@/src/design';
 import {type ChaseWorld, chaseWorldSteps, SLICE_BUDGET_MS, yieldToLoop} from './chaseWorld';
 import {type RaceMode} from './model';
 import {raceGate, raceScreenField} from './raceGate';
-import {anchorLap, type RaceSelection} from './selectionClock';
+import {clockForRecording, type RaceSelection, shownLap} from './selectionClock';
 
 const SESSION_TITLE = {R: 'Race', Q: 'Qualifying', P: 'Practice'} as const;
 // Same 5 m grid as Compare, so the line and the laps agree.
@@ -127,7 +127,7 @@ export function useRaceData(
   const detail = session.data;
   const lapRows = laps.data ?? [];
   const recordingId = selection
-    ? anchorLap(selection, lapRows)?.recordingId ?? null
+    ? shownLap(selection, lapRows, detail?.bestLapId)?.recordingId ?? null
     : null;
   const screenField = raceScreenField(detail, {
     recordingId,
@@ -196,7 +196,10 @@ export function useRaceData(
     () => (used ? prepareRace(used, edges) : null),
     [used, edges],
   );
-  const clock = useMemo(() => (used ? raceClock(used) : null), [used]);
+  const clock = useMemo(() => {
+    if (!used) return null;
+    return clockForRecording(raceClock(used), lapRows, recordingId);
+  }, [used, lapRows, recordingId]);
   const matchM = useMemo(() => {
     // iRacing placed on the line: on it by construction.
     if (placed && !stored?.hasPositions) return 0;
